@@ -1,0 +1,152 @@
+package com.hotel.dao;
+
+import com.hotel.beans.Reservation;
+import java.sql.*;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ReservationDAO {
+    
+    // Créer une réservation
+    public boolean createReservation(Reservation reservation) {
+        String sql = "INSERT INTO reservations (user_id, salle_id, date_debut, date_fin, motif) VALUES (?, ?, ?, ?, ?)";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setInt(1, reservation.getUserId());
+            ps.setInt(2, reservation.getSalleId());
+            ps.setTimestamp(3, Timestamp.valueOf(reservation.getDateDebut()));
+            ps.setTimestamp(4, Timestamp.valueOf(reservation.getDateFin()));
+            ps.setString(5, reservation.getMotif());
+            
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+    
+    // Récupérer toutes les réservations (admin)
+    public List<Reservation> getAllReservations() {
+        List<Reservation> reservations = new ArrayList<>();
+        String sql = "SELECT r.*, u.nom as user_name, s.nom as salle_name "
+                   + "FROM reservations r "
+                   + "JOIN users u ON r.user_id = u.id "
+                   + "JOIN salles s ON r.salle_id = s.id "
+                   + "ORDER BY r.date_debut DESC";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            
+            while (rs.next()) {
+                reservations.add(extractReservationFromResultSet(rs));
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return reservations;
+    }
+    
+    // Récupérer les réservations d'un utilisateur
+    public List<Reservation> getUserReservations(int userId) {
+        List<Reservation> reservations = new ArrayList<>();
+        String sql = "SELECT r.*, s.nom as salle_name FROM reservations r "
+                   + "JOIN salles s ON r.salle_id = s.id "
+                   + "WHERE r.user_id = ? ORDER BY r.date_debut DESC";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setInt(1, userId);
+            ResultSet rs = ps.executeQuery();
+            
+            while (rs.next()) {
+                Reservation reservation = extractReservationFromResultSet(rs);
+                reservations.add(reservation);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return reservations;
+    }
+    
+    // Annuler une réservation
+    public boolean cancelReservation(int reservationId) {
+        String sql = "UPDATE reservations SET statut = 'annulée' WHERE id = ? AND date_debut > NOW()";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setInt(1, reservationId);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+    
+    // Admin: Annuler n'importe quelle réservation
+    public boolean adminCancelReservation(int reservationId) {
+        String sql = "UPDATE reservations SET statut = 'annulée' WHERE id = ?";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setInt(1, reservationId);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+    
+    // Vérifier conflit de réservation
+    public boolean hasConflict(int userId, LocalDateTime start, LocalDateTime end) {
+        String sql = "SELECT COUNT(*) FROM reservations WHERE user_id = ? AND statut = 'confirmée' "
+                   + "AND ((date_debut BETWEEN ? AND ?) OR (date_fin BETWEEN ? AND ?) "
+                   + "OR (? BETWEEN date_debut AND date_fin))";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setInt(1, userId);
+            ps.setTimestamp(2, Timestamp.valueOf(start));
+            ps.setTimestamp(3, Timestamp.valueOf(end));
+            ps.setTimestamp(4, Timestamp.valueOf(start));
+            ps.setTimestamp(5, Timestamp.valueOf(end));
+            ps.setTimestamp(6, Timestamp.valueOf(start));
+            
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return rs.getInt(1) > 0;
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
+    
+    private Reservation extractReservationFromResultSet(ResultSet rs) throws SQLException {
+        Reservation reservation = new Reservation();
+        reservation.setId(rs.getInt("id"));
+        reservation.setUserId(rs.getInt("user_id"));
+        reservation.setSalleId(rs.getInt("salle_id"));
+        reservation.setDateDebut(rs.getTimestamp("date_debut").toLocalDateTime());
+        reservation.setDateFin(rs.getTimestamp("date_fin").toLocalDateTime());
+        reservation.setStatut(rs.getString("statut"));
+        reservation.setMotif(rs.getString("motif"));
+        reservation.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
+        
+        try {
+            reservation.setUserName(rs.getString("user_name"));
+            reservation.setSalleName(rs.getString("salle_name"));
+        } catch (SQLException e) {
+            // Ces colonnes ne sont pas toujours présentes
+        }
+        
+        return reservation;
+    }
+}

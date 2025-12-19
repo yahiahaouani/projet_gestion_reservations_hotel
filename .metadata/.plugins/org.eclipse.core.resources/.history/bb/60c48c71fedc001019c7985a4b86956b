@@ -1,0 +1,138 @@
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<%@ page import="java.util.*" %>
+<%@ page import="com.hotel.beans.Salle" %>
+<%@ page import="com.hotel.dao.SalleDAO" %>
+
+<%
+    User user = (User) session.getAttribute("user");
+    if (session == null || user == null) {
+    response.sendRedirect(request.getContextPath() + "/auth/login.jsp");
+    return;}
+    SalleDAO salleDAO = new SalleDAO();
+    List<Salle> salles = salleDAO.getAllSalles();
+%>
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Réservation salle</title>
+
+<!-- TON CSS ICI -->
+<link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+<h2>Réserver une salle</h2>
+
+<!-- ================= SALLES ================= -->
+<div id="sallesContainer">
+<% for (Salle s : salles) { %>
+    <div class="salle-card"
+         onclick="selectSalle(<%= s.getId() %>, <%= s.getPrixHeure() %>, '<%= s.getNom() %>', this)"
+         style="border:1px solid #ccc;padding:10px;margin:10px;cursor:pointer">
+
+        <h4><%= s.getNom() %></h4>
+        <p>Prix : <%= s.getPrixHeure() %> €/heure</p>
+    </div>
+<% } %>
+</div>
+
+<!-- ================= FORMULAIRE ================= -->
+<form method="post" action="reservation">
+
+<input type="hidden" name="salle_id" id="selectedSalleId">
+
+<hr>
+
+<label>Date début :</label><br>
+<input type="datetime-local" id="date_debut" name="date_debut"><br><br>
+
+<label>Date fin :</label><br>
+<input type="datetime-local" id="date_fin" name="date_fin"><br><br>
+
+<label>Durée :</label><br>
+<input type="text" id="duration" readonly>
+<span id="durationDisplay">0 heure</span><br><br>
+
+<label>Motif :</label><br>
+<textarea id="motif" name="motif"></textarea><br><br>
+
+<label>
+<input type="checkbox" id="conditions">
+ J’accepte les conditions
+</label><br><br>
+
+<h3>Total : <span id="totalCost">0 €</span></h3>
+
+<button type="submit" id="submitBtn" disabled>
+    Réserver
+</button>
+
+</form>
+
+<!-- ================= JAVASCRIPT ================= -->
+<script>
+let selectedSalleId = null;
+let selectedSallePrice = 0;
+
+// Sélection salle
+function selectSalle(id, price, name, element) {
+    selectedSalleId = id;
+    selectedSallePrice = price;
+
+    document.getElementById("selectedSalleId").value = id;
+
+    document.querySelectorAll(".salle-card")
+        .forEach(c => c.classList.remove("selected"));
+
+    element.classList.add("selected");
+
+    calculerPrix();
+    verifierFormulaire();
+}
+
+// Événements
+document.getElementById("date_debut").addEventListener("change", calculerPrix);
+document.getElementById("date_fin").addEventListener("change", calculerPrix);
+document.getElementById("motif").addEventListener("input", verifierFormulaire);
+document.getElementById("conditions").addEventListener("change", verifierFormulaire);
+
+function calculerPrix() {
+    if (!selectedSalleId) return;
+
+    const d1 = document.getElementById("date_debut").value;
+    const d2 = document.getElementById("date_fin").value;
+    if (!d1 || !d2) return;
+
+    const debut = new Date(d1);
+    const fin = new Date(d2);
+
+    const heures = (fin - debut) / 3600000;
+    if (heures <= 0) return;
+
+    document.getElementById("duration").value = heures.toFixed(1);
+    document.getElementById("durationDisplay").innerText =
+        heures.toFixed(1) + " heure(s)";
+
+    document.getElementById("totalCost").innerText =
+        (heures * selectedSallePrice).toFixed(2) + " €";
+
+    verifierFormulaire();
+}
+
+function verifierFormulaire() {
+    const okSalle = selectedSalleId !== null;
+    const okDates = document.getElementById("date_debut").value &&
+                    document.getElementById("date_fin").value;
+    const okMotif = document.getElementById("motif").value.trim().length > 0;
+    const okCond = document.getElementById("conditions").checked;
+
+    document.getElementById("submitBtn").disabled =
+        !(okSalle && okDates && okMotif && okCond);
+}
+</script>
+
+</body>
+</html>

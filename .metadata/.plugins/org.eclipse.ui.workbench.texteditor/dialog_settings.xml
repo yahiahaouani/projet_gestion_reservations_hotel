@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<section name="Workbench">
+	<section name="org.eclipse.ui.texteditor.FindReplaceDialog">
+		<item key="selection" value="showSalle"/>
+		<item key="wrap" value="true"/>
+		<item key="casesensitive" value="false"/>
+		<item key="wholeword" value="false"/>
+		<item key="incremental" value="false"/>
+		<item key="isRegEx" value="false"/>
+		<list key="findhistory">
+			<item value="showSalle"/>
+			<item value="showSa"/>
+			<item value="${card.innerHTML.match(/class="/>
+			<item value="updateReser"/>
+			<item value="upda"/>
+			<item value="reservationDAO"/>
+			<item value="fetch"/>
+			<item value="form ac"/>
+			<item value="form"/>
+			<item value="&lt;form me"/>
+			<item value="&lt;form method=&quot;post&quot; action=&quot;${pageContext.request.contextPath}/reservation"/>
+			<item value="&lt;form method=&quot;post&quot; action=&quot;${pageContext.request.contextPath}/reservation&quot;&gt;"/>
+			<item value="private void confirmReservation(HttpServletRequest request,"/>
+			<item value="confirm"/>
+			<item value="confirmServlet"/>
+		</list>
+		<list key="replacehistory">
+		</list>
+	</section>
+	<section name="org.eclipse.ui.texteditor.FindReplaceDialog_dialogBounds">
+		<item key="DIALOG_X_ORIGIN" value="1294"/>
+		<item key="DIALOG_Y_ORIGIN" value="513"/>
+		<item key="DIALOG_WIDTH" value="414"/>
+		<item key="DIALOG_HEIGHT" value="454"/>
+		<item key="DIALOG_FONT_NAME" value="1|Segoe UI|9.0|0|WINDOWS|1|-15|0|0|0|400|0|0|0|1|0|0|0|0|Segoe UI"/>
+	</section>
+</section>

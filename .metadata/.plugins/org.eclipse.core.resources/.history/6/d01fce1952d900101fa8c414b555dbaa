@@ -1,0 +1,133 @@
+package com.hotel.servlets;
+
+import com.hotel.beans.Salle;
+import com.hotel.dao.SalleDAO;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.MultipartConfig;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.*;
+import java.io.IOException;
+
+@WebServlet("/salle")
+@MultipartConfig(
+    fileSizeThreshold = 1024 * 1024, // 1MB
+    maxFileSize = 1024 * 1024 * 5,   // 5MB
+    maxRequestSize = 1024 * 1024 * 10 // 10MB
+)
+public class SalleServlet extends HttpServlet {
+    private SalleDAO salleDAO = new SalleDAO();
+    
+    protected void doPost(HttpServletRequest request, HttpServletResponse response) 
+            throws ServletException, IOException {
+        
+        HttpSession session = request.getSession(false);
+        if (session == null || !"admin".equals(session.getAttribute("userRole"))) {
+            response.sendRedirect("auth/login.jsp");
+            return;
+        }
+        
+        String action = request.getParameter("action");
+        
+        if ("add".equals(action)) {
+            addSalle(request, response);
+        } else if ("update".equals(action)) {
+            updateSalle(request, response);
+        } else if ("delete".equals(action)) {
+            deleteSalle(request, response);
+        }
+    }
+    
+    private void addSalle(HttpServletRequest request, HttpServletResponse response) 
+            throws ServletException, IOException {
+        
+        String nom = request.getParameter("nom");
+        int capacite = Integer.parseInt(request.getParameter("capacite"));
+        String equipements = request.getParameter("equipements");
+        String description = request.getParameter("description");
+        double prixHeure = Double.parseDouble(request.getParameter("prix_heure"));
+        
+        // Gérer l'upload d'image
+        String imageUrl = "default-salle.jpg";
+        Part filePart = request.getPart("image");
+        if (filePart != null && filePart.getSize() > 0) {
+            String fileName = System.currentTimeMillis() + "_" + extractFileName(filePart);
+            String uploadPath = getServletContext().getRealPath("") + "assets/images/" + fileName;
+            filePart.write(uploadPath);
+            imageUrl = fileName;
+        }
+        
+        Salle salle = new Salle(nom, capacite, equipements, description, prixHeure);
+        salle.setImageUrl(imageUrl);
+        
+        if (salleDAO.addSalle(salle)) {
+            response.sendRedirect("admin/salles.jsp?success=Salle ajoutée avec succès");
+        } else {
+            response.sendRedirect("admin/add-salle.jsp?error=Erreur lors de l'ajout");
+        }
+    }
+    
+    private void updateSalle(HttpServletRequest request, HttpServletResponse response) 
+            throws ServletException, IOException {
+        
+        int id = Integer.parseInt(request.getParameter("id"));
+        String nom = request.getParameter("nom");
+        int capacite = Integer.parseInt(request.getParameter("capacite"));
+        String equipements = request.getParameter("equipements");
+        String description = request.getParameter("description");
+        double prixHeure = Double.parseDouble(request.getParameter("prix_heure"));
+        boolean disponible = "on".equals(request.getParameter("disponible"));
+        
+        Salle salle = salleDAO.getSalleById(id);
+        if (salle != null) {
+            salle.setNom(nom);
+            salle.setCapacite(capacite);
+            salle.setEquipements(equipements);
+            salle.setDescription(description);
+            salle.setPrixHeure(prixHeure);
+            salle.setDisponible(disponible);
+            
+            // Gérer l'upload d'image si nouveau fichier
+            Part filePart = request.getPart("image");
+            if (filePart != null && filePart.getSize() > 0) {
+                String fileName = System.currentTimeMillis() + "_" + extractFileName(filePart);
+                String uploadPath = getServletContext().getRealPath("") + "assets/images/" + fileName;
+                filePart.write(uploadPath);
+                salle.setImageUrl(fileName);
+            }
+            
+            if (salleDAO.updateSalle(salle)) {
+                response.sendRedirect("admin/salles.jsp?success=Salle modifiée avec succès");
+            } else {
+                response.sendRedirect("admin/edit-salle.jsp?id=" + id + "&error=Erreur lors de la modification");
+            }
+        }
+    }
+    
+    private void deleteSalle(HttpServletRequest request, HttpServletResponse response) 
+            throws IOException {
+        
+        int id = Integer.parseInt(request.getParameter("id"));
+        
+        if (salleDAO.deleteSalle(id)) {
+            response.sendRedirect("admin/salles.jsp?success=Salle supprimée avec succès");
+        } else {
+            response.sendRedirect("admin/salles.jsp?error=Erreur lors de la suppression");
+        }
+    }
+    
+    private String extractFileName(Part part) {
+        String contentDisp = part.getHeader("content-disposition");
+        String[] items = contentDisp.split(";");
+        for (String s : items) {
+            if (s.trim().startsWith("filename")) {
+                return s.substring(s.indexOf("=") + 2, s.length() - 1);
+            }
+        }
+        return "";
+    }
+    
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) 
+            throws ServletException, IOException {
+        response.sendRedirect("admin/salles.jsp");
+    }
+}

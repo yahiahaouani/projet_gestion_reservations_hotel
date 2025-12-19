@@ -1,0 +1,219 @@
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<%@ page import="com.hotel.beans.User" %>
+<%@ page import="com.hotel.dao.SalleDAO" %>
+<%@ page import="com.hotel.beans.Salle" %>
+<%@ page import="com.hotel.dao.ReservationDAO" %>
+<%@ page import="com.hotel.beans.Reservation" %>
+<%@ page import="java.util.List" %>
+<%@ page import="java.text.SimpleDateFormat" %>
+<%
+    User user = (User) session.getAttribute("user");
+    if (user == null) {
+        response.sendRedirect(request.getContextPath() + "/auth/login.jsp");
+        return;
+    }
+
+    SalleDAO salleDAO = new SalleDAO();
+    List<Salle> sallesDisponibles = salleDAO.getAllSalles().stream()
+        .filter(Salle::isDisponible)
+        .collect(java.util.stream.Collectors.toList());
+
+    String salleIdParam = request.getParameter("salle_id");
+    Salle sallePreselectionnee = null;
+    if (salleIdParam != null && !salleIdParam.isEmpty()) {
+        try {
+            int id = Integer.parseInt(salleIdParam);
+            sallePreselectionnee = salleDAO.getSalleById(id);
+            if (sallePreselectionnee != null && !sallePreselectionnee.isDisponible()) {
+                sallePreselectionnee = null;
+            }
+        } catch (NumberFormatException e) {
+            sallePreselectionnee = null;
+        }
+    }
+
+    ReservationDAO reservationDAO = new ReservationDAO();
+    List<Reservation> toutesReservations = reservationDAO.getAllReservations();
+    StringBuilder calendarEvents = new StringBuilder("[");
+    SimpleDateFormat isoFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss");
+    for (Reservation res : toutesReservations) {
+        if ("annulée".equalsIgnoreCase(res.getStatut())) continue;
+        java.util.Date debut = java.sql.Timestamp.valueOf(res.getDateDebut());
+        java.util.Date fin = java.sql.Timestamp.valueOf(res.getDateFin());
+        calendarEvents.append("{");
+        calendarEvents.append("title: '").append(res.getSalleName() != null ? 
+            res.getSalleName().replace("'", "\\'") : "Salle " + res.getSalleId()).append("', ");
+        calendarEvents.append("start: '").append(isoFormat.format(debut)).append("', ");
+        calendarEvents.append("end: '").append(isoFormat.format(fin)).append("', ");
+        calendarEvents.append("backgroundColor: '#dc3545', ");
+        calendarEvents.append("borderColor: '#dc3545', ");
+        calendarEvents.append("textColor: 'white'");
+        calendarEvents.append("},");
+    }
+    if (calendarEvents.length() > 1) calendarEvents.deleteCharAt(calendarEvents.length() - 1);
+    calendarEvents.append("]");
+%>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nouvelle Réservation - Hotel Grand Luxe</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.8.1/font/bootstrap-icons.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.css">
+<style>
+body {padding-top: 70px; background-color: #f8f9fa;}
+.sidebar {background-color: #343a40; color: white; min-height: calc(100vh - 70px); padding: 0; box-shadow: 2px 0 5px rgba(0,0,0,0.1);}
+.sidebar .nav-link {color: #adb5bd; padding: 15px 20px; border-left: 4px solid transparent; transition: all 0.3s;}
+.sidebar .nav-link:hover, .sidebar .nav-link.active {color: white; background-color: #495057; border-left-color: #0d6efd;}
+.sidebar .nav-link i {margin-right: 10px; width: 20px; text-align: center;}
+.main-content {padding: 20px; background-color: white; min-height: calc(100vh - 70px);}
+.salle-card {transition: all 0.3s; cursor: pointer; border: 2px solid transparent; height: 100%;}
+.salle-card:hover {transform: translateY(-5px); box-shadow: 0 10px 20px rgba(0,0,0,0.15);}
+.salle-card.selected {border-color: #0d6efd; background-color: rgba(13, 110, 253, 0.05);}
+.salle-image {height: 200px; object-fit: cover;}
+.badge-disponible {background-color: #28a745;}
+.badge-indisponible {background-color: #dc3545;}
+.equipement-list {font-size: 0.85rem; color: #6c757d;}
+.equipement-list i {width: 16px; text-align: center;}
+#calendar {max-height: 500px;}
+.fc-event {cursor: pointer;}
+.modal-lg-custom {max-width: 800px;}
+.detail-image {max-height: 300px; object-fit: cover; border-radius: 8px;}
+</style>
+</head>
+<body>
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark fixed-top">
+<div class="container">
+<a class="navbar-brand" href="${pageContext.request.contextPath}/user/dashboard.jsp">
+<i class="bi bi-building"></i> Hotel Grand Luxe
+</a>
+<div class="navbar-nav ms-auto">
+<a class="nav-link" href="${pageContext.request.contextPath}/user/dashboard.jsp"><i class="bi bi-speedometer2 me-1"></i>Tableau de bord</a>
+<a class="nav-link" href="${pageContext.request.contextPath}/auth?action=logout"><i class="bi bi-box-arrow-right me-1"></i>Déconnexion</a>
+</div>
+</div>
+</nav>
+
+<div class="container-fluid">
+    <div class="row">
+        <main class="col-md-12 main-content" style="padding-top:20px;">
+
+            <h2><i class="bi bi-plus-circle me-2"></i>Nouvelle Réservation</h2>
+
+            <!-- Cartes des salles (au-dessus du formulaire) -->
+            <div class="row mb-4">
+                <% for (Salle salle : sallesDisponibles) { 
+                    String imageUrl = salle.getImageUrl() != null && !salle.getImageUrl().isEmpty() ? 
+                        request.getContextPath() + "/assets/images" + salle.getImageUrl() : 
+                        "https://via.placeholder.com/300x200?text=" + java.net.URLEncoder.encode(salle.getNom(), "UTF-8");
+                %>
+                <div class="col-md-3 mb-3">
+                    <div class="card salle-card <%= sallePreselectionnee != null && sallePreselectionnee.getId() == salle.getId() ? "selected" : "" %>" 
+                        onclick="selectSalle(<%= salle.getId() %>, <%= salle.getPrixHeure() %>, '<%= salle.getNom().replace("'", "\\'") %>', this)">
+                        <img src="<%= imageUrl %>" class="card-img-top salle-image">
+                        <div class="card-body">
+                            <h5 class="card-title"><%= salle.getNom() %></h5>
+                            <p>Capacité: <%= salle.getCapacite() %> | Type: <%= salle.getType() %></p>
+                            <p><strong><%= String.format("%.2f", salle.getPrixHeure()) %> €/heure</strong></p>
+                            <span class="badge <%= salle.isDisponible() ? "badge-disponible" : "badge-indisponible" %>">
+                                <%= salle.isDisponible() ? "Disponible" : "Indisponible" %>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <% } %>
+            </div>
+
+            <!-- Formulaire de réservation -->
+            <form id="reservationForm" action="${pageContext.request.contextPath}/reservation" method="post">
+                <input type="hidden" name="action" value="create">
+                <input type="hidden" id="selectedSalleId" name="salle_id" value="<%= sallePreselectionnee != null ? sallePreselectionnee.getId() : "" %>" required>
+
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label>Date début *</label>
+                        <input type="datetime-local" class="form-control mb-2" id="date_debut" name="date_debut" required>
+                        <label>Date fin *</label>
+                        <input type="datetime-local" class="form-control mb-2" id="date_fin" name="date_fin" required>
+                        <label>Motif *</label>
+                        <textarea class="form-control mb-2" id="motif" name="motif" rows="3" required></textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card mt-2">
+                            <div class="card-body">
+                                <table class="table table-sm">
+                                    <tr><td>Salle:</td><td id="salleName">Aucune</td></tr>
+                                    <tr><td>Prix horaire:</td><td id="hourlyPrice">0 €</td></tr>
+                                    <tr><td>Durée:</td><td id="durationDisplay">0 h</td></tr>
+                                    <tr class="table-primary"><td>Total estimé:</td><td id="totalCost">0 €</td></tr>
+                                </table>
+                                <div class="form-check mt-2">
+                                    <input type="checkbox" class="form-check-input" id="conditions" required>
+                                    <label class="form-check-label" for="conditions">J'accepte les conditions générales</label>
+                                </div>
+                                <button type="submit" id="submitBtn" class="btn btn-primary mt-3" disabled>Confirmer la réservation</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </main>
+    </div>
+</div>
+
+
+<script>
+let selectedSalleId = null;
+let selectedSallePrice = 0;
+let selectedSalleName = '';
+
+function selectSalle(id, price, name, element){
+    selectedSalleId = id;
+    selectedSallePrice = price;
+    selectedSalleName = name;
+    document.getElementById('selectedSalleId').value = id;
+    document.querySelectorAll('.salle-card').forEach(c => c.classList.remove('selected'));
+    element.classList.add('selected');
+    updateCost();
+    checkForm();
+}
+
+function setupDefaultDates(){
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.max(now.getHours(),8),0);
+    const end = new Date(start); end.setHours(start.getHours()+2);
+    const format = d => d.toISOString().slice(0,16);
+    document.getElementById('date_debut').value = format(start);
+    document.getElementById('date_fin').value = format(end);
+    updateCost();
+}
+function updateCost(){
+    const start = new Date(document.getElementById('date_debut').value);
+    const end = new Date(document.getElementById('date_fin').value);
+    let duration = (end-start)/1000/3600; if(duration<0) duration=0;
+    document.getElementById('durationDisplay').textContent = duration.toFixed(1)+' h';
+    document.getElementById('salleName').textContent = selectedSalleName||'Aucune';
+    document.getElementById('hourlyPrice').textContent = selectedSallePrice.toFixed(2)+' €';
+    document.getElementById('totalCost').textContent = (duration*selectedSallePrice).toFixed(2)+' €';
+}
+function checkForm(){
+    const motif = document.getElementById('motif').value.trim();
+    const cond = document.getElementById('conditions').checked;
+    const start = new Date(document.getElementById('date_debut').value);
+    const end = new Date(document.getElementById('date_fin').value);
+    const valid = selectedSalleId && start<end && motif && cond;
+    document.getElementById('submitBtn').disabled = !valid;
+}
+
+document.addEventListener('DOMContentLoaded',()=>{
+    setupDefaultDates();
+    document.getElementById('date_debut').addEventListener('change',()=>{updateCost(); checkForm();});
+    document.getElementById('date_fin').addEventListener('change',()=>{updateCost(); checkForm();});
+    document.getElementById('motif').addEventListener('input',checkForm);
+    document.getElementById('conditions').addEventListener('change',checkForm);
+});
+</script>
+</body>
+</html>

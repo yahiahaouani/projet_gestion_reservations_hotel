@@ -1,0 +1,162 @@
+package com.hotel.dao;
+
+import com.hotel.beans.Salle;
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+
+public class SalleDAO {
+    
+    // Ajouter une salle
+    public boolean addSalle(Salle salle) {
+        String sql = "INSERT INTO salles (nom, capacite, equipements, description, prix_heure, image_url) VALUES (?, ?, ?, ?, ?, ?)";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setString(1, salle.getNom());
+            ps.setInt(2, salle.getCapacite());
+            ps.setString(3, salle.getEquipements());
+            ps.setString(4, salle.getDescription());
+            ps.setDouble(5, salle.getPrixHeure());
+            ps.setString(6, salle.getImageUrl());
+            
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+    
+    // Récupérer toutes les salles
+    public List<Salle> getAllSalles() {
+        List<Salle> salles = new ArrayList<>();
+        String sql = "SELECT * FROM salles ORDER BY nom";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            
+            while (rs.next()) {
+                salles.add(extractSalleFromResultSet(rs));
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return salles;
+    }
+    
+    // Récupérer les salles disponibles
+    public List<Salle> getAvailableSalles() {
+        List<Salle> salles = new ArrayList<>();
+        String sql = "SELECT * FROM salles WHERE disponible = TRUE ORDER BY nom";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            
+            while (rs.next()) {
+                salles.add(extractSalleFromResultSet(rs));
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return salles;
+    }
+    
+    // Récupérer une salle par ID
+    public Salle getSalleById(int id) {
+        String sql = "SELECT * FROM salles WHERE id = ?";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setInt(1, id);
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return extractSalleFromResultSet(rs);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return null;
+    }
+    
+    // Mettre à jour une salle
+    public boolean updateSalle(Salle salle) {
+        String sql = "UPDATE salles SET nom = ?, capacite = ?, equipements = ?, description = ?, prix_heure = ?, image_url = ?, disponible = ? WHERE id = ?";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setString(1, salle.getNom());
+            ps.setInt(2, salle.getCapacite());
+            ps.setString(3, salle.getEquipements());
+            ps.setString(4, salle.getDescription());
+            ps.setDouble(5, salle.getPrixHeure());
+            ps.setString(6, salle.getImageUrl());
+            ps.setBoolean(7, salle.isDisponible());
+            ps.setInt(8, salle.getId());
+            
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+    
+    // Supprimer une salle
+    public boolean deleteSalle(int id) {
+        String sql = "DELETE FROM salles WHERE id = ?";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setInt(1, id);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+    
+    // Vérifier disponibilité
+    public boolean isSalleAvailable(int salleId, Timestamp start, Timestamp end) {
+        String sql = "SELECT COUNT(*) FROM reservations WHERE salle_id = ? AND statut = 'confirmée' "
+                   + "AND ((date_debut BETWEEN ? AND ?) OR (date_fin BETWEEN ? AND ?) "
+                   + "OR (? BETWEEN date_debut AND date_fin) OR (? BETWEEN date_debut AND date_fin))";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setInt(1, salleId);
+            ps.setTimestamp(2, start);
+            ps.setTimestamp(3, end);
+            ps.setTimestamp(4, start);
+            ps.setTimestamp(5, end);
+            ps.setTimestamp(6, start);
+            ps.setTimestamp(7, end);
+            
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return rs.getInt(1) == 0;
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
+    
+    private Salle extractSalleFromResultSet(ResultSet rs) throws SQLException {
+        Salle salle = new Salle();
+        salle.setId(rs.getInt("id"));
+        salle.setNom(rs.getString("nom"));
+        salle.setCapacite(rs.getInt("capacite"));
+        salle.setEquipements(rs.getString("equipements"));
+        salle.setDescription(rs.getString("description"));
+        salle.setPrixHeure(rs.getDouble("prix_heure"));
+        salle.setImageUrl(rs.getString("image_url"));
+        salle.setDisponible(rs.getBoolean("disponible"));
+        return salle;
+    }
+}

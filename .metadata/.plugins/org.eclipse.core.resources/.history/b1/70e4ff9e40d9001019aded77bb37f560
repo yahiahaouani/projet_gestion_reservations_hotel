@@ -1,0 +1,113 @@
+package com.hotel.servlets;
+
+import java.io.IOException;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+
+import com.hotel.dao.UserDAO;
+
+import com.hotel.beans.User;
+
+@WebServlet("/auth")
+public class AuthServlet extends HttpServlet {
+    private static final long serialVersionUID = 1L;
+    private UserDAO userDAO;
+    
+    @Override
+    public void init() throws ServletException {
+        super.init();
+        userDAO = new UserDAO(); // Initialisation du DAO
+    }
+    
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) 
+            throws ServletException, IOException {
+        
+        String action = request.getParameter("action");
+        
+        if ("logout".equals(action)) {
+            // Déconnexion
+            logout(request, response);
+        } else {
+            // Redirection vers la page de login par défaut
+            response.sendRedirect("login.jsp");
+        }
+    }
+    
+    protected void doPost(HttpServletRequest request, HttpServletResponse response) 
+            throws ServletException, IOException {
+        
+        String action = request.getParameter("action");
+        
+        if ("login".equals(action)) {
+            login(request, response);
+        } else {
+            response.sendRedirect("login.jsp");
+        }
+    }
+    
+    private void login(HttpServletRequest request, HttpServletResponse response) 
+            throws ServletException, IOException {
+        
+        // Récupération des paramètres du formulaire
+        String username = request.getParameter("username");
+        String password = request.getParameter("password");
+        
+        // Validation basique
+        if (username == null || username.trim().isEmpty() || 
+            password == null || password.trim().isEmpty()) {
+            
+            request.setAttribute("errorMessage", "Veuillez remplir tous les champs");
+            request.getRequestDispatcher("login.jsp").forward(request, response);
+            return;
+        }
+        
+        try {
+            // Authentification de l'utilisateur
+            User user = userDAO.authenticate(username, password);
+            
+            if (user != null) {
+                // Création de la session
+                HttpSession session = request.getSession();
+                session.setAttribute("user", user);
+                session.setAttribute("username", user.getUsername());
+                session.setAttribute("role", user.getRole());
+                
+                // Définition du timeout de session (30 minutes)
+                session.setMaxInactiveInterval(30 * 60);
+                
+                // Redirection vers la page d'accueil ou tableau de bord
+                if ("admin".equals(user.getRole())) {
+                    response.sendRedirect("admin/dashboard.jsp");
+                } else {
+                    response.sendRedirect("welcome.jsp");
+                }
+            } else {
+                // Authentification échouée
+                request.setAttribute("errorMessage", "Nom d'utilisateur ou mot de passe incorrect");
+                request.getRequestDispatcher("login.jsp").forward(request, response);
+            }
+            
+        } catch (Exception e) {
+            e.printStackTrace();
+            request.setAttribute("errorMessage", "Une erreur est survenue lors de l'authentification");
+            request.getRequestDispatcher("login.jsp").forward(request, response);
+        }
+    }
+    
+    private void logout(HttpServletRequest request, HttpServletResponse response) 
+            throws IOException {
+        
+        // Invalidation de la session
+        HttpSession session = request.getSession(false);
+        if (session != null) {
+            session.invalidate();
+        }
+        
+        // Redirection vers la page de login avec message de succès
+        response.sendRedirect("login.jsp?message=logout_success");
+    }
+}

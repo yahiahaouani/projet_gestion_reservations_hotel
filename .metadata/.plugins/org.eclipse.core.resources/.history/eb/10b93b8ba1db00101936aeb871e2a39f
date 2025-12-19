@@ -1,0 +1,241 @@
+package com.hotel.dao;
+
+import com.hotel.beans.Reservation;
+import java.sql.*;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ReservationDAO {
+
+    /* =========================
+       1. CRÉER UNE RÉSERVATION
+       ========================= */
+    public boolean createReservation(Reservation reservation) {
+        String sql = "INSERT INTO reservations (user_id, salle_id, date_debut, date_fin, motif, statut) "
+                   + "VALUES (?, ?, ?, ?, ?, ?)";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, reservation.getUserId());
+            ps.setInt(2, reservation.getSalleId());
+            ps.setTimestamp(3, Timestamp.valueOf(reservation.getDateDebut()));
+            ps.setTimestamp(4, Timestamp.valueOf(reservation.getDateFin()));
+            ps.setString(5, reservation.getMotif());
+            ps.setString(6, reservation.getStatut());
+
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    /* =========================
+       2. CONFLIT UTILISATEUR
+       ========================= */
+    public boolean hasUserConflict(int userId, LocalDateTime start, LocalDateTime end) {
+        String sql =
+            "SELECT COUNT(*) FROM reservations " +
+            "WHERE user_id = ? " +
+            "AND statut IN ('en attente', 'confirmée') " +
+            "AND NOT (date_fin <= ? OR date_debut >= ?)";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, userId);
+            ps.setTimestamp(2, Timestamp.valueOf(start));
+            ps.setTimestamp(3, Timestamp.valueOf(end));
+
+            ResultSet rs = ps.executeQuery();
+            return rs.next() && rs.getInt(1) > 0;
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
+
+    /* =========================
+       3. DISPONIBILITÉ SALLE
+       ========================= */
+    public boolean isSalleAvailable(int salleId, LocalDateTime start, LocalDateTime end) {
+        String sql =
+            "SELECT COUNT(*) FROM reservations " +
+            "WHERE salle_id = ? " +
+            "AND statut IN ('en attente', 'confirmée') " +
+            "AND NOT (date_fin <= ? OR date_debut >= ?)";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, salleId);
+            ps.setTimestamp(2, Timestamp.valueOf(start));
+            ps.setTimestamp(3, Timestamp.valueOf(end));
+
+            ResultSet rs = ps.executeQuery();
+            return rs.next() && rs.getInt(1) == 0;
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
+
+    /* =========================
+       4. DISPONIBILITÉ SALLE (UPDATE)
+       ========================= */
+    public boolean isSalleAvailable(int salleId, LocalDateTime start, LocalDateTime end, int excludeId) {
+        String sql =
+            "SELECT COUNT(*) FROM reservations " +
+            "WHERE salle_id = ? " +
+            "AND id != ? " +
+            "AND statut IN ('en attente', 'confirmée') " +
+            "AND NOT (date_fin <= ? OR date_debut >= ?)";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, salleId);
+            ps.setInt(2, excludeId);
+            ps.setTimestamp(3, Timestamp.valueOf(start));
+            ps.setTimestamp(4, Timestamp.valueOf(end));
+
+            ResultSet rs = ps.executeQuery();
+            return rs.next() && rs.getInt(1) == 0;
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
+
+    /* =========================
+       5. RÉCUPÉRER PAR ID
+       ========================= */
+    public Reservation getReservationById(int id) {
+        String sql = "SELECT * FROM reservations WHERE id = ?";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, id);
+            ResultSet rs = ps.executeQuery();
+
+            if (rs.next()) {
+                return extractReservation(rs);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return null;
+    }
+
+    /* =========================
+       6. RÉSERVATIONS UTILISATEUR
+       ========================= */
+    public List<Reservation> getUserReservations(int userId) {
+        List<Reservation> list = new ArrayList<>();
+        String sql = "SELECT * FROM reservations WHERE user_id = ? ORDER BY date_debut DESC";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, userId);
+            ResultSet rs = ps.executeQuery();
+
+            while (rs.next()) {
+                list.add(extractReservation(rs));
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return list;
+    }
+
+    /* =========================
+       7. UPDATE
+       ========================= */
+    public boolean updateReservation(Reservation r) {
+        String sql =
+            "UPDATE reservations SET salle_id=?, date_debut=?, date_fin=?, motif=? WHERE id=?";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, r.getSalleId());
+            ps.setTimestamp(2, Timestamp.valueOf(r.getDateDebut()));
+            ps.setTimestamp(3, Timestamp.valueOf(r.getDateFin()));
+            ps.setString(4, r.getMotif());
+            ps.setInt(5, r.getId());
+
+            return ps.executeUpdate() > 0;
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
+
+    /* =========================
+       8. ANNULER (USER)
+       ========================= */
+    public boolean cancelReservation(int id) {
+        String sql = "UPDATE reservations SET statut='annulée' WHERE id=? AND date_debut > NOW()";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, id);
+            return ps.executeUpdate() > 0;
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
+
+    /* =========================
+       9. ANNULER (ADMIN)
+       ========================= */
+    public boolean adminCancelReservation(int id) {
+        return updateStatus(id, "annulée");
+    }
+
+    public boolean confirmReservation(int id) {
+        return updateStatus(id, "confirmée");
+    }
+
+    private boolean updateStatus(int id, String status) {
+        String sql = "UPDATE reservations SET statut=? WHERE id=?";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setString(1, status);
+            ps.setInt(2, id);
+            return ps.executeUpdate() > 0;
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
+
+    /* =========================
+       10. EXTRACTION
+       ========================= */
+    private Reservation extractReservation(ResultSet rs) throws SQLException {
+        Reservation r = new Reservation();
+        r.setId(rs.getInt("id"));
+        r.setUserId(rs.getInt("user_id"));
+        r.setSalleId(rs.getInt("salle_id"));
+        r.setDateDebut(rs.getTimestamp("date_debut").toLocalDateTime());
+        r.setDateFin(rs.getTimestamp("date_fin").toLocalDateTime());
+        r.setMotif(rs.getString("motif"));
+        r.setStatut(rs.getString("statut"));
+        return r;
+    }
+}

@@ -1,0 +1,144 @@
+package com.hotel.dao;
+
+import com.hotel.beans.Reservation;
+import java.sql.*;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ReservationDAO {
+	// 8. CONFIRMER une réservation
+	public boolean confirmReservation(int reservationId) {
+	    String sql = "UPDATE reservations SET statut = 'confirmée' WHERE id = ?";
+
+	    try (Connection conn = DatabaseConnection.getConnection();
+	         PreparedStatement ps = conn.prepareStatement(sql)) {
+
+	        ps.setInt(1, reservationId);
+	        return ps.executeUpdate() > 0;
+	    } catch (SQLException e) {
+	        e.printStackTrace();
+	        return false;
+	    }
+	}
+	// 7. ANNULER une réservation (admin)
+	public boolean adminCancelReservation(int reservationId) {
+	    String sql = "UPDATE reservations SET statut = 'annulée' WHERE id = ?";
+
+	    try (Connection conn = DatabaseConnection.getConnection();
+	         PreparedStatement ps = conn.prepareStatement(sql)) {
+
+	        ps.setInt(1, reservationId);
+	        return ps.executeUpdate() > 0;
+	    } catch (SQLException e) {
+	        e.printStackTrace();
+	        return false;
+	    }
+	}
+
+	// RÉCUPÉRER une réservation par son ID
+	public Reservation getReservationById(int id) {
+	    String sql = "SELECT r.*, u.nom as user_name, u.email as user_email, "
+	               + "s.nom as salle_name, s.prix_heure as salle_prix "
+	               + "FROM reservations r "
+	               + "LEFT JOIN users u ON r.user_id = u.id "
+	               + "LEFT JOIN salles s ON r.salle_id = s.id "
+	               + "WHERE r.id = ?";
+
+	    try (Connection conn = DatabaseConnection.getConnection();
+	         PreparedStatement ps = conn.prepareStatement(sql)) {
+
+	        ps.setInt(1, id);
+	        ResultSet rs = ps.executeQuery();
+
+	        if (rs.next()) {
+	            return extractReservationFromResultSet(rs);
+	        }
+	    } catch (SQLException e) {
+	        e.printStackTrace();
+	    }
+	    return null;
+	}
+
+	// SUPPRIMER une réservation
+	public boolean deleteReservation(int reservationId) {
+	    String sql = "DELETE FROM reservations WHERE id = ?";
+
+	    try (Connection conn = DatabaseConnection.getConnection();
+	         PreparedStatement ps = conn.prepareStatement(sql)) {
+
+	        ps.setInt(1, reservationId);
+	        return ps.executeUpdate() > 0;
+	    } catch (SQLException e) {
+	        e.printStackTrace();
+	        return false;
+	    }
+	}
+
+    // 1. CRÉER une réservation
+    public boolean createReservation(Reservation reservation) {
+        String sql = "INSERT INTO reservations (user_id, salle_id, date_debut, date_fin, motif, statut, created_at) "
+                   + "VALUES (?, ?, ?, ?, ?, ?, NOW())"; // ajout created_at automatique
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, reservation.getUserId());
+            ps.setInt(2, reservation.getSalleId());
+            ps.setTimestamp(3, Timestamp.valueOf(reservation.getDateDebut()));
+            ps.setTimestamp(4, Timestamp.valueOf(reservation.getDateFin()));
+            ps.setString(5, reservation.getMotif());
+            ps.setString(6, reservation.getStatut() != null ? reservation.getStatut() : "en attente");
+
+            return ps.executeUpdate() > 0;
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    // 2. RÉCUPÉRER toutes les réservations (pour admin)
+    public List<Reservation> getAllReservations() {
+        List<Reservation> reservations = new ArrayList<>();
+        String sql = "SELECT r.id, r.user_id, r.salle_id, r.date_debut, r.date_fin, r.motif, r.statut, r.created_at "
+                   + "FROM reservations r "
+                   + "ORDER BY r.date_debut DESC";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+
+            while (rs.next()) {
+                reservations.add(extractReservationFromResultSet(rs));
+            }
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+
+        return reservations;
+    }
+
+    // Méthode d’extraction inchangée
+    private Reservation extractReservationFromResultSet(ResultSet rs) throws SQLException {
+        Reservation reservation = new Reservation();
+
+        reservation.setId(rs.getInt("id"));
+        reservation.setUserId(rs.getInt("user_id"));
+        reservation.setSalleId(rs.getInt("salle_id"));
+
+        Timestamp debutTimestamp = rs.getTimestamp("date_debut");
+        Timestamp finTimestamp = rs.getTimestamp("date_fin");
+        Timestamp createdAtTimestamp = rs.getTimestamp("created_at");
+
+        if (debutTimestamp != null) reservation.setDateDebut(debutTimestamp.toLocalDateTime());
+        if (finTimestamp != null) reservation.setDateFin(finTimestamp.toLocalDateTime());
+        if (createdAtTimestamp != null) reservation.setCreatedAt(createdAtTimestamp.toLocalDateTime());
+
+        reservation.setMotif(rs.getString("motif"));
+        reservation.setStatut(rs.getString("statut"));
+
+        return reservation;
+    }
+}

@@ -1,0 +1,129 @@
+package com.hotel.servlets;
+
+
+import com.hotel.beans.User;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.*;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.sql.*;
+
+@WebServlet("/updateReservationStatus")
+public class UpdateReservationStatusServlet extends HttpServlet {
+    
+    // Informations de connexion à la base de données
+    private static final String DB_URL = "jdbc:mysql://localhost:3306/hotel_db";
+    private static final String DB_USER = "root";
+    private static final String DB_PASSWORD = "";
+    
+    static {
+        try {
+            // Charger le driver MySQL
+            Class.forName("com.mysql.cj.jdbc.Driver");
+        } catch (ClassNotFoundException e) {
+            e.printStackTrace();
+        }
+    }
+    
+    @Override
+    protected void doPost(HttpServletRequest request, HttpServletResponse response) 
+            throws IOException {
+        
+        response.setContentType("application/json");
+        PrintWriter out = response.getWriter();
+        
+        HttpSession session = request.getSession(false);
+        if (session == null) {
+            out.print("{\"success\": false, \"message\": \"Non authentifié\"}");
+            return;
+        }
+        
+        User user = (User) session.getAttribute("user");
+        if (user == null || !"admin".equals(user.getRole())) {
+            out.print("{\"success\": false, \"message\": \"Accès non autorisé\"}");
+            return;
+        }
+        
+        String action = request.getParameter("action");
+        String idParam = request.getParameter("id");
+        
+        System.out.println("=== UPDATE STATUS ===");
+        System.out.println("Action: " + action);
+        System.out.println("ID: " + idParam);
+        System.out.println("User: " + (user != null ? user.getNom() : "null"));
+        
+        if (idParam == null || idParam.trim().isEmpty()) {
+            out.print("{\"success\": false, \"message\": \"ID manquant\"}");
+            return;
+        }
+        
+        try {
+            int reservationId = Integer.parseInt(idParam);
+            boolean success = false;
+            String message = "";
+            
+            if ("confirm".equals(action)) {
+                success = updateReservationStatus(reservationId, "confirmée");
+                message = success ? "Réservation confirmée" : "Échec de la confirmation";
+                
+            } else if ("cancel".equals(action)) {
+                success = updateReservationStatus(reservationId, "annulée");
+                message = success ? "Réservation annulée" : "Échec de l'annulation";
+                
+            } else {
+                message = "Action non reconnue";
+            }
+            
+            out.print("{\"success\": " + success + ", \"message\": \"" + message + "\"}");
+            
+        } catch (NumberFormatException e) {
+            out.print("{\"success\": false, \"message\": \"ID invalide\"}");
+        } catch (Exception e) {
+            e.printStackTrace();
+            out.print("{\"success\": false, \"message\": \"Erreur: " + e.getMessage() + "\"}");
+        }
+    }
+    
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) 
+            throws IOException {
+        doPost(request, response);
+    }
+    
+    private boolean updateReservationStatus(int reservationId, String status) {
+        Connection conn = null;
+        PreparedStatement ps = null;
+        
+        try {
+            // Ouvrir la connexion directement
+            conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+            
+            String sql = "UPDATE reservations SET statut = ? WHERE id = ?";
+            ps = conn.prepareStatement(sql);
+            ps.setString(1, status);
+            ps.setInt(2, reservationId);
+            
+            System.out.println("Exécution SQL: " + sql);
+            System.out.println("Paramètres: statut=" + status + ", id=" + reservationId);
+            
+            int rowsUpdated = ps.executeUpdate();
+            System.out.println("Lignes mises à jour: " + rowsUpdated);
+            
+            return rowsUpdated > 0;
+            
+        } catch (SQLException e) {
+            System.err.println("ERREUR SQL: " + e.getMessage());
+            System.err.println("Code erreur: " + e.getErrorCode());
+            System.err.println("État SQL: " + e.getSQLState());
+            e.printStackTrace();
+            return false;
+        } finally {
+            try {
+                if (ps != null) ps.close();
+                if (conn != null) conn.close();
+            } catch (SQLException e) {
+                e.printStackTrace();
+            }
+        }
+    }
+}

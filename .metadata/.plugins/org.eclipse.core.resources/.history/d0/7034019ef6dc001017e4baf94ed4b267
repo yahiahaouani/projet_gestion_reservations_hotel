@@ -1,0 +1,600 @@
+<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<%@ page import="com.hotel.beans.User" %>
+<%@ page import="com.hotel.dao.SalleDAO" %>
+<%@ page import="com.hotel.beans.Salle" %>
+<%@ page import="com.hotel.dao.ReservationDAO" %>
+<%@ page import="com.hotel.beans.Reservation" %>
+<%@ page import="java.util.List" %>
+<%@ page import="java.text.SimpleDateFormat" %>
+<%
+    // Vérification de l'authentification
+    User user = (User) session.getAttribute("user");
+    if (user == null) {
+        response.sendRedirect(request.getContextPath() + "/auth/login.jsp");
+        return;
+    }
+    
+    // Récupérer les salles disponibles depuis la base
+    SalleDAO salleDAO = new SalleDAO();
+    List<Salle> sallesDisponibles = salleDAO.getAllSalles();
+    
+    // Vérifier si une salle spécifique est demandée
+    String salleIdParam = request.getParameter("salle_id");
+    Salle sallePreselectionnee = null;
+    if (salleIdParam != null && !salleIdParam.isEmpty()) {
+        try {
+            int id = Integer.parseInt(salleIdParam);
+            sallePreselectionnee = salleDAO.getSalleById(id);
+        } catch (NumberFormatException e) {
+            sallePreselectionnee = null;
+        }
+    }
+    
+    // Récupérer les réservations existantes pour le calendrier
+    ReservationDAO reservationDAO = new ReservationDAO();
+    List<Reservation> toutesReservations = reservationDAO.getAllReservations();
+    
+    // Préparer les événements pour le calendrier FullCalendar
+    StringBuilder calendarEvents = new StringBuilder("[");
+    SimpleDateFormat isoFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss");
+    
+    for (Reservation res : toutesReservations) {
+        if ("annulée".equalsIgnoreCase(res.getStatut())) continue;
+        
+        java.util.Date debut = java.sql.Timestamp.valueOf(res.getDateDebut());
+        java.util.Date fin = java.sql.Timestamp.valueOf(res.getDateFin());
+        
+        calendarEvents.append("{");
+        calendarEvents.append("title: '").append(res.getSalleName() != null ? 
+            res.getSalleName().replace("'", "\\'") : "Salle " + res.getSalleId()).append("', ");
+        calendarEvents.append("start: '").append(isoFormat.format(debut)).append("', ");
+        calendarEvents.append("end: '").append(isoFormat.format(fin)).append("', ");
+        calendarEvents.append("backgroundColor: '#dc3545', ");
+        calendarEvents.append("borderColor: '#dc3545', ");
+        calendarEvents.append("textColor: 'white', ");
+        calendarEvents.append("extendedProps: {");
+        calendarEvents.append("salleId: ").append(res.getSalleId()).append(", ");
+        calendarEvents.append("client: '").append(res.getNom() != null ? 
+            res.getNom().replace("'", "\\'") : "Client " + res.getUserId()).append("', ");
+        calendarEvents.append("motif: '").append(res.getMotif() != null ? 
+            res.getMotif().replace("'", "\\'") : "").append("'");
+        calendarEvents.append("}");
+        calendarEvents.append("},");
+    }
+    
+    if (calendarEvents.length() > 1) {
+        calendarEvents.deleteCharAt(calendarEvents.length() - 1);
+    }
+    calendarEvents.append("]");
+%>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nouvelle Réservation - Hotel Grand Luxe</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.8.1/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.css">
+    <style>
+        body { padding-top: 70px; background-color: #f8f9fa; }
+        .sidebar { background-color: #343a40; min-height: calc(100vh - 70px); padding: 0; }
+        .sidebar .nav-link { color: #adb5bd; padding: 15px 20px; border-left: 4px solid transparent; }
+        .sidebar .nav-link:hover, .sidebar .nav-link.active { 
+            color: white; background-color: #495057; border-left-color: #0d6efd; 
+        }
+        .main-content { padding: 20px; background-color: white; min-height: calc(100vh - 70px); }
+        .salle-card { 
+            cursor: pointer; border: 2px solid transparent; height: 100%; 
+            transition: all 0.3s; 
+        }
+        .salle-card:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        .salle-card.selected { border-color: #0d6efd; background-color: rgba(13, 110, 253, 0.05); }
+        .salle-image { height: 180px; object-fit: cover; }
+        .badge-disponible { background-color: #28a745; }
+        .detail-image { max-height: 300px; object-fit: cover; border-radius: 8px; }
+        #calendar { min-height: 400px; }
+        .modal-lg-custom { max-width: 800px; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark fixed-top">
+        <div class="container">
+            <a class="navbar-brand" href="${pageContext.request.contextPath}/user/dashboard.jsp">
+                <i class="bi bi-building"></i> Hotel Grand Luxe
+            </a>
+            <div class="navbar-nav ms-auto">
+                <a class="nav-link" href="${pageContext.request.contextPath}/user/dashboard.jsp">
+                    <i class="bi bi-speedometer2 me-1"></i>Tableau de bord
+                </a>
+                <a class="nav-link" href="${pageContext.request.contextPath}/auth?action=logout">
+                    <i class="bi bi-box-arrow-right me-1"></i>Déconnexion
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-md-3 col-lg-2 sidebar">
+                <div class="position-sticky pt-3">
+                    <ul class="nav flex-column">
+                        <li class="nav-item">
+                            <a class="nav-link" href="${pageContext.request.contextPath}/user/dashboard.jsp">
+                                <i class="bi bi-speedometer2"></i> Tableau de bord
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="${pageContext.request.contextPath}/user/mes-reservations.jsp">
+                                <i class="bi bi-calendar-check"></i> Mes réservations
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link active" href="${pageContext.request.contextPath}/user/new-reservation.jsp">
+                                <i class="bi bi-plus-circle"></i> Nouvelle réservation
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 main-content">
+                <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+                    <h1 class="h2"><i class="bi bi-plus-circle me-2"></i>Nouvelle Réservation</h1>
+                    <div class="btn-toolbar mb-2 mb-md-0">
+                        <a href="${pageContext.request.contextPath}/user/mes-reservations.jsp" 
+                           class="btn btn-outline-secondary">
+                            <i class="bi bi-arrow-left me-1"></i>Retour
+                        </a>
+                    </div>
+                </div>
+
+                <%
+                    String error = request.getParameter("error");
+                    if (error != null) {
+                %>
+                <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                    <i class="bi bi-exclamation-triangle me-2"></i> <%= error %>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+                <%
+                    }
+                %>
+
+                <form action="${pageContext.request.contextPath}/reservation" method="post" id="reservationForm">
+                    <input type="hidden" name="action" value="create">
+                    <input type="hidden" id="selectedSalleId" name="salle_id" value="">
+                    
+                    <div class="row">
+                        <!-- Étape 1: Choix de la salle -->
+                        <div class="col-12 mb-4">
+                            <div class="card">
+                                <div class="card-header bg-primary text-white">
+                                    <h5 class="mb-0"><i class="bi bi-door-open me-2"></i>Étape 1: Choisissez une salle</h5>
+                                </div>
+                                <div class="card-body">
+                                    <% if (sallesDisponibles.isEmpty()) { %>
+                                    <div class="text-center py-5">
+                                        <i class="bi bi-door-closed display-4 text-muted mb-3"></i>
+                                        <h5 class="text-muted">Aucune salle disponible pour le moment</h5>
+                                    </div>
+                                    <% } else { %>
+                                    <div class="row" id="sallesList">
+                                        <% 
+                                            for (Salle salle : sallesDisponibles) {
+                                                String imageUrl = salle.getImageUrl();
+                                                if (imageUrl == null || imageUrl.isEmpty()) {
+                                                    imageUrl = "https://via.placeholder.com/300x200?text=" + 
+                                                        java.net.URLEncoder.encode(salle.getNom(), "UTF-8");
+                                                }
+                                                boolean isPreselected = sallePreselectionnee != null && 
+                                                    sallePreselectionnee.getId() == salle.getId();
+                                        %>
+                                        <div class="col-md-4 mb-3">
+                                            <div class="card salle-card h-100 <%= isPreselected ? "selected" : "" %>" 
+                                                 data-salle-id="<%= salle.getId() %>"
+                                                 data-salle-prix="<%= salle.getPrixHeure() %>"
+                                                 data-salle-nom="<%= salle.getNom() %>">
+                                                <img src="<%= imageUrl %>" class="card-img-top salle-image" alt="<%= salle.getNom() %>">
+                                                <div class="card-body">
+                                                    <h5 class="card-title"><%= salle.getNom() %></h5>
+                                                    <p class="card-text">
+                                                        <i class="bi bi-people"></i> Capacité: <%= salle.getCapacite() %><br>
+                                                        <i class="bi bi-tag"></i> Type: <%= salle.getType() != null ? salle.getType() : "Standard" %>
+                                                    </p>
+                                                    <p><strong><%= String.format("%.2f", salle.getPrixHeure()) %> €/heure</strong></p>
+                                                    <div class="d-flex justify-content-between">
+                                                        <span class="badge bg-success">Disponible</span>
+                                                        <button type="button" class="btn btn-sm btn-outline-info" 
+                                                                onclick="showSalleDetails(<%= salle.getId() %>)">
+                                                            <i class="bi bi-info-circle"></i> Détails
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <% } %>
+                                    </div>
+                                    
+                                    <div class="alert alert-warning mt-3" id="salleWarning" style="display: none;">
+                                        <i class="bi bi-exclamation-triangle me-2"></i>Veuillez sélectionner une salle
+                                    </div>
+                                    <% } %>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Étape 2: Date et heure -->
+                        <div class="col-md-6 mb-4">
+                            <div class="card h-100">
+                                <div class="card-header bg-primary text-white">
+                                    <h5 class="mb-0"><i class="bi bi-calendar me-2"></i>Étape 2: Date et heure</h5>
+                                </div>
+                                <div class="card-body">
+                                    <div class="mb-3">
+                                        <label for="date_debut" class="form-label">Date et heure de début *</label>
+                                        <input type="datetime-local" class="form-control" id="date_debut" name="date_debut" required>
+                                    </div>
+                                    
+                                    <div class="mb-3">
+                                        <label for="date_fin" class="form-label">Date et heure de fin *</label>
+                                        <input type="datetime-local" class="form-control" id="date_fin" name="date_fin" required>
+                                    </div>
+                                    
+                                    <div class="mb-3">
+                                        <label class="form-label">Durée</label>
+                                        <div class="input-group">
+                                            <input type="text" class="form-control" id="duration" readonly>
+                                            <span class="input-group-text">heures</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Étape 3: Détails et coût -->
+                        <div class="col-md-6 mb-4">
+                            <div class="card h-100">
+                                <div class="card-header bg-primary text-white">
+                                    <h5 class="mb-0"><i class="bi bi-calculator me-2"></i>Étape 3: Détails et coût</h5>
+                                </div>
+                                <div class="card-body">
+                                    <div class="mb-3">
+                                        <label for="motif" class="form-label">Motif de la réservation *</label>
+                                        <textarea class="form-control" id="motif" name="motif" rows="4" required></textarea>
+                                    </div>
+                                    
+                                    <div class="card bg-light">
+                                        <div class="card-body">
+                                            <h6>Récapitulatif du coût</h6>
+                                            <table class="table table-sm">
+                                                <tbody>
+                                                    <tr><td>Salle sélectionnée:</td><td id="salleName">Aucune</td></tr>
+                                                    <tr><td>Prix horaire:</td><td id="hourlyPrice">0 €</td></tr>
+                                                    <tr><td>Durée:</td><td id="durationDisplay">0 heures</td></tr>
+                                                    <tr class="table-primary">
+                                                        <td><strong>Total estimé:</strong></td>
+                                                        <td><strong id="totalCost">0 €</strong></td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                    
+                                    <div class="form-check mt-3">
+                                        <input class="form-check-input" type="checkbox" id="conditions" required>
+                                        <label class="form-check-label" for="conditions">
+                                            J'accepte les conditions générales
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="card">
+                                <div class="card-body text-center">
+                                    <button type="submit" class="btn btn-primary btn-lg px-5" id="submitBtn" disabled>
+                                        <i class="bi bi-check-circle me-2"></i>Confirmer la réservation
+                                    </button>
+                                    <a href="${pageContext.request.contextPath}/user/dashboard.jsp" class="btn btn-secondary btn-lg ms-2">
+                                        Annuler
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+
+                <div class="row mt-4">
+                    <div class="col-12">
+                        <div class="card">
+                            <div class="card-header">
+                                <h5 class="mb-0"><i class="bi bi-calendar3 me-2"></i>Disponibilité des salles</h5>
+                            </div>
+                            <div class="card-body">
+                                <div id="calendar"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- Modal Détails Salle -->
+    <div class="modal fade" id="salleDetailsModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title">Détails de la salle</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="salleDetailsContent">
+                    <!-- Contenu chargé dynamiquement -->
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fermer</button>
+                    <button type="button" class="btn btn-primary" onclick="selectSalleFromModal()">
+                        <i class="bi bi-calendar-plus me-1"></i>Réserver cette salle
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/locales/fr.js"></script>
+    
+    <script>
+        // Variables globales
+        let selectedSalle = null;
+        let currentSalleInModal = null;
+        
+        // Initialisation
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('Page chargée');
+            
+            // Configurer les écouteurs d'événements pour les cartes salles
+            document.querySelectorAll('.salle-card').forEach(card => {
+                card.addEventListener('click', function(e) {
+                    if (e.target.tagName === 'BUTTON') return; // Ne pas déclencher pour les boutons
+                    
+                    const salleId = this.getAttribute('data-salle-id');
+                    const sallePrix = parseFloat(this.getAttribute('data-salle-prix'));
+                    const salleNom = this.getAttribute('data-salle-nom');
+                    
+                    selectSalle(salleId, sallePrix, salleNom, this);
+                });
+            });
+            
+            // Configurer les dates
+            setupDefaultDates();
+            
+            // Initialiser le calendrier
+            initCalendar();
+            
+            // Vérifier le formulaire initial
+            checkFormValidity();
+        });
+        
+        function selectSalle(id, prix, nom, element) {
+            console.log('Sélection de salle:', id, prix, nom);
+            
+            selectedSalle = { id: id, prix: prix, nom: nom };
+            
+            // Mettre à jour le champ caché
+            document.getElementById('selectedSalleId').value = id;
+            
+            // Mettre à jour l'affichage visuel
+            document.querySelectorAll('.salle-card').forEach(card => {
+                card.classList.remove('selected');
+            });
+            if (element) element.classList.add('selected');
+            
+            // Mettre à jour le récapitulatif
+            updateCostSummary();
+            
+            // Cacher l'avertissement
+            document.getElementById('salleWarning').style.display = 'none';
+            
+            // Vérifier le formulaire
+            checkFormValidity();
+        }
+        
+        function setupDefaultDates() {
+            const now = new Date();
+            
+            // Aujourd'hui à 8h
+            const startDate = new Date(now);
+            startDate.setHours(8, 0, 0, 0);
+            if (startDate < now) startDate.setDate(startDate.getDate() + 1);
+            
+            // 2 heures plus tard
+            const endDate = new Date(startDate);
+            endDate.setHours(startDate.getHours() + 2);
+            
+            // Formatter pour input datetime-local
+            const format = (date) => {
+                return date.toISOString().slice(0, 16);
+            };
+            
+            document.getElementById('date_debut').value = format(startDate);
+            document.getElementById('date_fin').value = format(endDate);
+            
+            // Calculer la durée initiale
+            updateDuration();
+            
+            // Écouteurs pour les dates
+            document.getElementById('date_debut').addEventListener('change', function() {
+                updateDuration();
+                checkFormValidity();
+            });
+            
+            document.getElementById('date_fin').addEventListener('change', function() {
+                updateDuration();
+                checkFormValidity();
+            });
+        }
+        
+        function updateDuration() {
+            const start = document.getElementById('date_debut').value;
+            const end = document.getElementById('date_fin').value;
+            
+            if (start && end) {
+                const startDate = new Date(start);
+                const endDate = new Date(end);
+                const diffMs = endDate - startDate;
+                const diffHours = diffMs / (1000 * 60 * 60);
+                
+                if (diffHours > 0) {
+                    document.getElementById('duration').value = diffHours.toFixed(1);
+                    document.getElementById('durationDisplay').textContent = diffHours.toFixed(1) + ' heures';
+                    updateCostSummary();
+                }
+            }
+        }
+        
+        function updateCostSummary() {
+            const duration = parseFloat(document.getElementById('duration').value) || 0;
+            
+            if (selectedSalle) {
+                document.getElementById('salleName').textContent = selectedSalle.nom;
+                document.getElementById('hourlyPrice').textContent = selectedSalle.prix.toFixed(2) + ' €';
+                const total = selectedSalle.prix * duration;
+                document.getElementById('totalCost').textContent = total.toFixed(2) + ' €';
+            }
+        }
+        
+        function checkFormValidity() {
+            const hasSalle = selectedSalle !== null;
+            const hasDates = document.getElementById('date_debut').value && 
+                            document.getElementById('date_fin').value;
+            const hasMotif = document.getElementById('motif').value.trim().length > 0;
+            const hasConditions = document.getElementById('conditions').checked;
+            
+            const isValid = hasSalle && hasDates && hasMotif && hasConditions;
+            document.getElementById('submitBtn').disabled = !isValid;
+            
+            console.log('Validation:', { hasSalle, hasDates, hasMotif, hasConditions, isValid });
+        }
+        
+        // Écouteurs pour la validation en temps réel
+        document.getElementById('motif').addEventListener('input', checkFormValidity);
+        document.getElementById('conditions').addEventListener('change', checkFormValidity);
+        
+        // Validation de soumission
+        document.getElementById('reservationForm').addEventListener('submit', function(e) {
+            if (!selectedSalle) {
+                e.preventDefault();
+                document.getElementById('salleWarning').style.display = 'block';
+                document.getElementById('salleWarning').scrollIntoView();
+                return false;
+            }
+            
+            if (!validateDates()) {
+                e.preventDefault();
+                alert('Veuillez vérifier les dates saisies');
+                return false;
+            }
+            
+            return confirm('Confirmez-vous la création de cette réservation ?');
+        });
+        
+        function validateDates() {
+            const start = document.getElementById('date_debut').value;
+            const end = document.getElementById('date_fin').value;
+            
+            if (!start || !end) return false;
+            
+            const startDate = new Date(start);
+            const endDate = new Date(end);
+            const now = new Date();
+            
+            if (startDate < now) {
+                alert('La date de début ne peut pas être dans le passé');
+                return false;
+            }
+            
+            if (endDate <= startDate) {
+                alert('L\'heure de fin doit être après l\'heure de début');
+                return false;
+            }
+            
+            const duration = (endDate - startDate) / (1000 * 60 * 60);
+            if (duration < 1 || duration > 12) {
+                alert('La durée doit être entre 1 et 12 heures');
+                return false;
+            }
+            
+            return true;
+        }
+        
+        function showSalleDetails(salleId) {
+            const card = document.querySelector(`[data-salle-id="${salleId}"]`);
+            if (!card) return;
+            
+            const salleData = {
+                id: card.getAttribute('data-salle-id'),
+                nom: card.getAttribute('data-salle-nom'),
+                prix: card.getAttribute('data-salle-prix')
+            };
+            
+            currentSalleInModal = salleData;
+            
+            const content = `
+                <div class="row">
+                    <div class="col-md-6">
+                        <img src="${card.querySelector('img').src}" class="img-fluid detail-image" alt="${salleData.nom}">
+                    </div>
+                    <div class="col-md-6">
+                        <h4>${salleData.nom}</h4>
+                        <p><strong>Prix:</strong> ${salleData.prix} €/heure</p>
+                        ${card.querySelector('.card-text').innerHTML}
+                    </div>
+                </div>
+            `;
+            
+            document.getElementById('salleDetailsContent').innerHTML = content;
+            document.getElementById('salleDetailsModal').querySelector('.modal-title').textContent = salleData.nom;
+            
+            new bootstrap.Modal(document.getElementById('salleDetailsModal')).show();
+        }
+        
+        function selectSalleFromModal() {
+            if (currentSalleInModal) {
+                const card = document.querySelector(`[data-salle-id="${currentSalleInModal.id}"]`);
+                selectSalle(
+                    currentSalleInModal.id,
+                    parseFloat(currentSalleInModal.prix),
+                    currentSalleInModal.nom,
+                    card
+                );
+                
+                bootstrap.Modal.getInstance(document.getElementById('salleDetailsModal')).hide();
+            }
+        }
+        
+        function initCalendar() {
+            const calendarEl = document.getElementById('calendar');
+            const calendar = new FullCalendar.Calendar(calendarEl, {
+                initialView: 'timeGridWeek',
+                headerToolbar: {
+                    left: 'prev,next today',
+                    center: 'title',
+                    right: 'dayGridMonth,timeGridWeek,timeGridDay'
+                },
+                events: <%= calendarEvents.toString() %>,
+                locale: 'fr',
+                slotMinTime: '08:00:00',
+                slotMaxTime: '20:00:00',
+                allDaySlot: false
+            });
+            calendar.render();
+        }
+    </script>
+</body>
+</html>

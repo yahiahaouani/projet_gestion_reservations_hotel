@@ -1,0 +1,44 @@
+package com.hotel.dao;
+
+import java.sql.*;
+
+public class UserDAO {
+    
+    // Authentification simplifiée
+    public boolean authenticate(String email, String password) {
+        String sql = "SELECT COUNT(*) FROM users WHERE email = ? AND password = ?";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setString(1, email);
+            ps.setString(2, password);
+            
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return rs.getInt(1) > 0;
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
+    
+    // Inscription simplifiée
+    public boolean register(String nom, String email, String password) {
+        String sql = "INSERT INTO users (nom, email, password, role) VALUES (?, ?, ?, 'user')";
+        
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            
+            ps.setString(1, nom);
+            ps.setString(2, email);
+            ps.setString(3, password);
+            
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+}
